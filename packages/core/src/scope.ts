@@ -5,7 +5,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { Schema, Types } from "mongoose";
 
 type Scope = { userId?: Types.ObjectId; system?: boolean };
-const als = new AsyncLocalStorage<Scope>();
+// One shared store per process: bundlers (Next.js) can load this module more than once, while
+// mongoose.models is global, so a model's hooks may come from a different copy than withUser().
+const g = globalThis as unknown as { __financeScope?: AsyncLocalStorage<Scope> };
+const als = (g.__financeScope ??= new AsyncLocalStorage<Scope>());
 let testUser: Types.ObjectId | undefined;
 
 const oid = (id: string | Types.ObjectId) => (id instanceof Types.ObjectId ? id : new Types.ObjectId(String(id)));
