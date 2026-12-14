@@ -1,7 +1,7 @@
 // Streamable HTTP MCP endpoint (stateless), protected by a bearer token. Put HTTPS in front (Cloudflare Tunnel).
 import { createServer, type IncomingMessage } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { connectDB, ensureSetup, mongoose } from "@finance/core";
+import { connectDB, ensureSetup, getOwner, mongoose, withUser } from "@finance/core";
 import { createMcpServer } from "./tools";
 import { checkBearer, rateLimiter } from "./auth";
 
@@ -28,6 +28,8 @@ async function main() {
   if (!token || token.length < 32) throw new Error("MCP_AUTH_TOKEN must be set (>= 32 chars). Generate: openssl rand -hex 32");
   await connectDB();
   await ensureSetup();
+  // MCP is the owner's tool: every request sees only the owner's data.
+  const ownerId = (await getOwner())._id;
 
   createServer(async (req, res) => {
     const send = (status: number, body: object) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -51,8 +53,10 @@ async function main() {
         transport.close();
         server.close();
       });
-      await server.connect(transport);
-      await transport.handleRequest(req, res, body);
+      await withUser(ownerId, async () => {
+        await server.connect(transport);
+        await transport.handleRequest(req, res, body);
+      });
     } catch (e) {
       log("error", "mcp_request_failed", { error: String(e) });
       if (!res.headersSent) send(e instanceof Error && e.message === "too_large" ? 413 : 400, { jsonrpc: "2.0", error: { code: -32700, message: "Bad request" }, id: null });

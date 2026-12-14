@@ -1,5 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from "mongoose";
 import { ACCOUNT_TYPES, TX_TYPES } from "./parser";
+import { userScoped } from "./scope";
 
 const money = { type: Number, required: true, validate: { validator: Number.isSafeInteger, message: "Amount must be integer poisha" } };
 const opts = { timestamps: true, versionKey: false } as const;
@@ -18,7 +19,7 @@ const accountSchema = new Schema(
   },
   opts,
 );
-accountSchema.index({ name: 1 }, { unique: true, collation: { locale: "en", strength: 2 } });
+accountSchema.index({ userId: 1, name: 1 }, { unique: true, collation: { locale: "en", strength: 2 } });
 
 const transactionSchema = new Schema(
   {
@@ -47,13 +48,13 @@ const transactionSchema = new Schema(
   },
   opts,
 );
-transactionSchema.index({ status: 1, transactionDate: -1 });
-transactionSchema.index({ category: 1, transactionDate: -1 });
+transactionSchema.index({ userId: 1, status: 1, transactionDate: -1 });
+transactionSchema.index({ userId: 1, category: 1, transactionDate: -1 });
 transactionSchema.index({ accountId: 1, transactionDate: -1 });
 transactionSchema.index({ description: "text" });
 // Idempotency: one transaction per Telegram message line, ever.
 transactionSchema.index(
-  { telegramChatId: 1, telegramMessageId: 1, lineIndex: 1 },
+  { userId: 1, telegramChatId: 1, telegramMessageId: 1, lineIndex: 1 },
   { unique: true, partialFilterExpression: { telegramMessageId: { $type: "number" } } },
 );
 
@@ -66,7 +67,7 @@ const budgetSchema = new Schema(
   },
   opts,
 );
-budgetSchema.index({ year: 1, month: 1, category: 1 }, { unique: true });
+budgetSchema.index({ userId: 1, year: 1, month: 1, category: 1 }, { unique: true });
 
 const goalSchema = new Schema({
   name: { type: String, required: true },
@@ -78,7 +79,7 @@ const goalSchema = new Schema({
 
 const profileSchema = new Schema(
   {
-    key: { type: String, default: "default", unique: true },
+    key: { type: String, default: "default" },
     monthlySalary: { type: Number, default: 0 },
     incomeSources: [{ name: String, amount: Number }],
     defaultAccountId: { type: Schema.Types.ObjectId, ref: "Account" },
@@ -96,6 +97,8 @@ const profileSchema = new Schema(
   },
   opts,
 );
+
+profileSchema.index({ userId: 1, key: 1 }, { unique: true });
 
 // One document per report period; it doubles as the job-run record for the scheduler.
 const reportSchema = new Schema(
@@ -124,7 +127,7 @@ const reportSchema = new Schema(
   },
   opts,
 );
-reportSchema.index({ reportType: 1, periodKey: 1 }, { unique: true });
+reportSchema.index({ userId: 1, reportType: 1, periodKey: 1 }, { unique: true });
 
 const auditSchema = new Schema(
   {
@@ -138,6 +141,7 @@ const auditSchema = new Schema(
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
 );
 auditSchema.index({ entity: 1, entityId: 1, createdAt: -1 });
+auditSchema.index({ userId: 1, createdAt: -1 });
 
 // Two-step confirmation tokens for MCP mutation tools.
 const confirmationSchema = new Schema({
@@ -147,6 +151,29 @@ const confirmationSchema = new Schema({
   expiresAt: { type: Date, required: true, expires: 0 },
 });
 
+for (const s of [accountSchema, transactionSchema, budgetSchema, profileSchema, reportSchema, auditSchema, confirmationSchema]) userScoped(s as Schema);
+
+// Not user-scoped: the user directory itself and one-time dashboard login links.
+const userSchema = new Schema(
+  {
+    telegramId: { type: Number, required: true, unique: true },
+    firstName: { type: String, maxlength: 100 },
+    username: { type: String, maxlength: 100 },
+    role: { type: String, enum: ["admin", "user"], default: "user" },
+    blocked: { type: Boolean, default: false },
+    lastSeenAt: Date,
+  },
+  opts,
+);
+
+const loginTokenSchema = new Schema({
+  tokenHash: { type: String, required: true, unique: true },
+  userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  expiresAt: { type: Date, required: true, expires: 0 },
+});
+
+export const User = model("User", userSchema);
+export const LoginToken = model("LoginToken", loginTokenSchema);
 export const Account = model("Account", accountSchema);
 export const Transaction = model("Transaction", transactionSchema);
 export const Budget = model("Budget", budgetSchema);
@@ -155,5 +182,6 @@ export const Report = model("Report", reportSchema);
 export const AuditLog = model("AuditLog", auditSchema);
 export const Confirmation = model("Confirmation", confirmationSchema);
 
+export type UserDoc = InferSchemaType<typeof userSchema> & { _id: mongoose.Types.ObjectId };
 export type AccountDoc = InferSchemaType<typeof accountSchema> & { _id: mongoose.Types.ObjectId };
 export type TransactionDoc = InferSchemaType<typeof transactionSchema> & { _id: mongoose.Types.ObjectId };

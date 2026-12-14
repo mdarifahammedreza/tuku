@@ -2,7 +2,6 @@ import { createServer } from "node:http";
 import { webhookCallback } from "grammy";
 import { connectDB, ensureSetup, mongoose } from "@finance/core";
 import { createBot } from "./bot";
-import { parseAllowlist } from "./handlers";
 import { startScheduler } from "./scheduler";
 import { log } from "./log";
 
@@ -16,14 +15,8 @@ const WEBHOOK_PATH = "/api/v1/webhooks/telegram";
 async function main() {
   await connectDB();
   await ensureSetup();
-  const allow = parseAllowlist();
-
-  if (!token) {
-    log("error", "TELEGRAM_BOT_TOKEN missing; bot disabled (health endpoint still served)");
-  } else if (!allow.size) {
-    log("error", "TELEGRAM_ALLOWED_USER_IDS is empty; refusing to start an open bot");
-  }
-  const bot = token && allow.size ? createBot(token, allow) : null;
+  if (!token) log("error", "TELEGRAM_BOT_TOKEN missing; bot disabled (health endpoint still served)");
+  const bot = token ? createBot(token) : null;
   if (bot) await bot.init();
 
   const handleUpdate = bot && mode === "webhook" ? (secret ? webhookCallback(bot, "http", { secretToken: secret, onTimeout: "return", timeoutMilliseconds: 55_000 }) : null) : null;
@@ -55,6 +48,7 @@ async function main() {
       { command: "fix", description: "Correct last transaction" },
       { command: "accounts", description: "Accounts & default" },
       { command: "categories", description: "Category list" },
+      { command: "login", description: "Open your web dashboard" },
       { command: "help", description: "How to use" },
     ]);
     if (mode === "polling") {

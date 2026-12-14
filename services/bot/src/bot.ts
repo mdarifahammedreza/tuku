@@ -1,22 +1,40 @@
 import { Bot, type Context } from "grammy";
 import { autoRetry } from "@grammyjs/auto-retry";
-import { currentMonthPeriod, generateReport, last7DaysPeriod, setTelegramReplyId, splitMessage } from "@finance/core";
+import { currentMonthPeriod, generateReport, getOrCreateUser, last7DaysPeriod, setTelegramReplyId, splitMessage, withUser } from "@finance/core";
 import * as h from "./handlers";
 import { log } from "./log";
 
-export function createBot(token: string, allow: Set<number>) {
+export function createBot(token: string) {
   const bot = new Bot(token);
   bot.api.config.use(autoRetry({ maxRetryAttempts: 3, maxDelaySeconds: 30 }));
 
-  // Only allowlisted Telegram users can talk to the bot.
+  // Anyone can sign up by messaging the bot in a private chat; each user only ever sees their own data.
+  const registered = new Set<number>();
   bot.use(async (ctx, next) => {
-    if (!h.isAuthorized(ctx.from?.id, allow)) {
-      log("warn", "unauthorized_telegram_user", { userId: ctx.from?.id });
-      if (ctx.chat?.type === "private") await ctx.reply("This bot is private.");
+    if (!ctx.from || ctx.from.is_bot) return;
+    if (ctx.chat?.type !== "private") {
+      if (ctx.message?.text?.startsWith("/")) await ctx.reply("Please message me in a private chat.");
       return;
     }
-    await next();
+    if (!h.allowRate(ctx.from.id)) {
+      if (h.allowRate(-ctx.from.id, 1)) await ctx.reply("Too many messages. Please wait a minute.");
+      return;
+    }
+    const user = await getOrCreateUser(ctx.from);
+    if (user.blocked) {
+      log("warn", "blocked_user", { userId: ctx.from.id });
+      return;
+    }
+    await withUser(user._id, async () => {
+      if (!registered.has(ctx.chat!.id)) {
+        await h.registerChat(ctx.chat!.id);
+        registered.add(ctx.chat!.id);
+      }
+      (ctx as any).user = user;
+      await next();
+    });
   });
+  const isAdmin = (ctx: Context) => (ctx as any).user?.role === "admin";
 
   const reply = async (ctx: Context, text: string) => {
     let last;
@@ -45,6 +63,12 @@ export function createBot(token: string, allow: Set<number>) {
   bot.command("addaccount", async (ctx) => reply(ctx, await h.addAccountText(args(ctx))));
   bot.command("setdefault", async (ctx) => reply(ctx, await h.setDefaultText(args(ctx))));
   bot.command("opening", async (ctx) => reply(ctx, await h.openingText(args(ctx))));
+  bot.command("login", async (ctx) => {
+    await ctx.reply(await h.loginText((ctx as any).user._id), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+  });
+  bot.command("users", async (ctx) => (isAdmin(ctx) ? reply(ctx, await h.usersText()) : reply(ctx, "Unknown command. /help")));
+  bot.command("block", async (ctx) => (isAdmin(ctx) ? reply(ctx, await h.blockText(args(ctx), true)) : reply(ctx, "Unknown command. /help")));
+  bot.command("unblock", async (ctx) => (isAdmin(ctx) ? reply(ctx, await h.blockText(args(ctx), false)) : reply(ctx, "Unknown command. /help")));
   bot.command("report", async (ctx) => {
     const monthly = /month/i.test(args(ctx));
     await ctx.replyWithChatAction("typing");

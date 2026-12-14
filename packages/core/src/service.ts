@@ -1,7 +1,8 @@
 // Data-access + business operations shared by the web app, Telegram bot and MCP server.
 import mongoose, { Types } from "mongoose";
 import type { z } from "zod";
-import { Account, AuditLog, Budget, Confirmation, Profile, Report, Transaction } from "./models";
+import { Account, AuditLog, Budget, Confirmation, LoginToken, Profile, Report, Transaction, User } from "./models";
+import { asSystem } from "./scope";
 import { accountBalances, categoryBreakdown, loanSummary, summarize, type LedgerEntry } from "./ledger";
 import { toPoisha } from "./money";
 import { addDays, currentMonthPeriod, dhakaParts, monthPeriod, TIMEZONE, type Period } from "./dates";
@@ -36,9 +37,52 @@ async function audit(action: string, entity: string, entityId: string, before: u
 }
 
 // ---------- setup / profile ----------
+/** Migrates single-user data (if any) and creates indexes for every collection. Runs at boot of each service. */
 export async function ensureSetup() {
-  await Promise.all([Account, Transaction, Budget, Profile, Report, AuditLog, Confirmation].map((m: any) => m.createIndexes()));
-  // Several services run this at boot; duplicate-key races are expected and harmless.
+  await migrateToMultiUser();
+  await asSystem(() => Promise.all([User, LoginToken, Account, Transaction, Budget, Profile, Report, AuditLog, Confirmation].map((m: any) => m.createIndexes())));
+}
+
+const SCOPED = [Account, Transaction, Budget, Profile, Report, AuditLog, Confirmation] as any[];
+// Unique indexes from the single-user version; per-user data would collide on them.
+const LEGACY_INDEXES: [any, string][] = [
+  [Account, "name_1"],
+  [Transaction, "status_1_transactionDate_-1"],
+  [Transaction, "category_1_transactionDate_-1"],
+  [Transaction, "telegramChatId_1_telegramMessageId_1_lineIndex_1"],
+  [Budget, "year_1_month_1_category_1"],
+  [Profile, "key_1"],
+  [Report, "reportType_1_periodKey_1"],
+];
+
+/**
+ * One-time, idempotent upgrade from the single-user version: all existing data becomes the owner's
+ * (OWNER_TELEGRAM_ID, else the first TELEGRAM_ALLOWED_USER_IDS entry). Safe to run from several services at once.
+ */
+export async function migrateToMultiUser() {
+  const legacy = await Promise.all(SCOPED.map((m) => m.collection.countDocuments({ userId: { $exists: false } }, { limit: 1 })));
+  if (legacy.some(Boolean)) {
+    const { ownerTelegramId } = await import("./users");
+    const tid = ownerTelegramId();
+    if (!tid) throw new Error("Existing data needs an owner: set OWNER_TELEGRAM_ID to your Telegram user id");
+    const owner = await User.collection.findOneAndUpdate(
+      { telegramId: tid },
+      { $setOnInsert: { telegramId: tid, role: "admin", blocked: false, createdAt: new Date(), updatedAt: new Date() } },
+      { upsert: true, returnDocument: "after" },
+    );
+    for (const m of SCOPED) await m.collection.updateMany({ userId: { $exists: false } }, { $set: { userId: owner!._id } });
+    const chat = Number(process.env.TELEGRAM_REPORT_CHAT_ID);
+    if (chat) await Profile.collection.updateMany({ userId: owner!._id, "reporting.chatId": null }, { $set: { "reporting.chatId": chat } });
+    console.log(JSON.stringify({ level: "info", msg: "migrated_to_multi_user", ownerTelegramId: tid }));
+  }
+  for (const [m, name] of LEGACY_INDEXES) {
+    await m.collection.dropIndex(name).catch(() => {}); // already gone, or collection doesn't exist yet
+  }
+}
+
+/** Gives the user in context their starter accounts and profile. Idempotent. */
+export async function ensureUserData() {
+  // Several services may run this at once; duplicate-key races are expected and harmless.
   const ignoreDup = (e: any) => {
     if (e?.code !== 11000) throw e;
   };

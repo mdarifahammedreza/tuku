@@ -1,5 +1,5 @@
 import { categoryLabel, cn, formatBDT } from "@/lib/utils";
-import { db } from "@/lib/api";
+import { asUser } from "@/lib/api";
 import { getAnalytics } from "@/lib/analytics";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { CategoryCompare, CategoryDonut, DailyLine, IncomeExpenseBars, SavingsTrend } from "@/components/charts";
@@ -14,8 +14,7 @@ function Delta({ cur, prev, invert }: { cur: number; prev: number; invert?: bool
 }
 
 export default async function AnalyticsPage() {
-  await db();
-  const a = await getAnalytics(12);
+  const a = await asUser(() => getAnalytics(12));
   const cur = a.current.summary;
   const prev = a.previous.summary;
   return (

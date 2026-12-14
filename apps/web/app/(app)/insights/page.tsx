@@ -1,5 +1,5 @@
 import { Sparkles, Target } from "lucide-react";
-import { db } from "@/lib/api";
+import { asUser } from "@/lib/api";
 import { getInsights } from "@/lib/insights";
 import { categoryLabel, formatBDT } from "@/lib/utils";
 import { Card, CardBody, CardHeader, Empty, PageHeader, Progress } from "@/components/ui";
@@ -18,14 +18,18 @@ function Analysis({ r, kind }: { r: any; kind: string }) {
 }
 
 export default async function InsightsPage() {
-  await db();
-  const d = await getInsights();
+  const d = await asUser(getInsights);
   const patterns = d.monthly?.repeatedSmall?.length ? d.monthly.repeatedSmall : (d.weekly?.repeatedSmall ?? []);
   const unusual = d.monthly?.topExpenses ?? d.weekly?.topExpenses ?? [];
   return (
     <>
       <PageHeader title="AI Insights" description="Claude analyses pre-computed totals only — all figures come from the ledger." action={<GenerateButtons enabled={d.aiConfigured} />} />
-      {!d.aiConfigured && (
+      {!d.aiConfigured && !d.isAdmin && (
+        <p className="mb-4 rounded-lg border border-accent/30 bg-accent/8 px-3 py-2 text-sm text-fg-2">
+          Your weekly and monthly reports, with these patterns, also arrive in Telegram.
+        </p>
+      )}
+      {!d.aiConfigured && d.isAdmin && (
         <p className="mb-4 rounded-lg border border-accent/30 bg-accent/8 px-3 py-2 text-sm text-fg-2">
           No API key needed: in Claude Desktop ask <i>“Analyse my month with get_monthly_report and save it with save_insight”</i>. It appears here and in the Telegram report.
           Set <code>ANTHROPIC_API_KEY</code> instead for automatic weekly/monthly analysis.

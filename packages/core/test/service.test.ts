@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import mongoose from "mongoose";
 import { useTestDB } from "./setup-db";
 import {
   Account, AuditLog, Transaction, budgetStatus, correctTransaction, createAccount, createTransaction, currentMonthPeriod, dailySeries,
   getBalances, getLoanSummary, getOverview, getSummary, listTransactions, parseMessage, recordTelegramMessage, reverseTransaction, setBudget,
-  transactionFilters, type ParsedTransaction,
+  transactionFilters, type ParsedTransaction, ensureSetup, getProfile,
 } from "../src";
 
 useTestDB();
@@ -113,5 +114,34 @@ describe("setup", () => {
     const { ensureSetup } = await import("../src");
     await Promise.all([ensureSetup(), ensureSetup(), ensureSetup()]);
     expect(await Account.countDocuments({ type: "cash" })).toBe(1);
+  });
+});
+
+describe("upgrade from single-user data", () => {
+  it("gives all existing data to the owner and lets new users sign up", async () => {
+    const { User, asSystem, getOrCreateUser, withUser, __setTestUser, getBalances } = await import("../src");
+    // Rebuild a single-user database: no users, no userId fields, the old unique indexes.
+    await mongoose.connection.db!.dropDatabase();
+    __setTestUser(undefined);
+    const db = mongoose.connection.db!;
+    await db.collection("profiles").createIndex({ key: 1 }, { unique: true });
+    await db.collection("accounts").createIndex({ name: 1 }, { unique: true });
+    const acc = await db.collection("accounts").insertOne({ name: "Cash", type: "cash", openingBalance: 500000, isActive: true, currency: "BDT" });
+    await db.collection("profiles").insertOne({ key: "default", defaultAccountId: acc.insertedId, goals: [], reporting: { daily: true, weekly: true, monthly: true } });
+    await db.collection("transactions").insertOne({ type: "expense", amount: 3000, description: "Alu", category: "groceries", accountId: acc.insertedId, transactionDate: new Date(), source: "telegram", status: "confirmed", revision: 1 });
+
+    process.env.TELEGRAM_REPORT_CHAT_ID = "42";
+    await ensureSetup();
+    await ensureSetup(); // idempotent
+    const owner = (await asSystem(() => User.findOne({ telegramId: 42 }).lean()))!;
+    expect(owner.role).toBe("admin");
+    const ownerBal = await withUser(owner._id, () => getBalances());
+    expect(ownerBal.total).toBe(500000 - 3000);
+    expect((await withUser(owner._id, () => getProfile())).reporting?.chatId).toBe(42);
+
+    const rahim = await getOrCreateUser({ id: 9001 });
+    expect((await withUser(rahim._id, () => getBalances())).total).toBe(0);
+    expect(await withUser(rahim._id, () => Transaction.countDocuments())).toBe(0);
+    expect((await db.collection("profiles").indexes()).some((i) => i.name === "key_1")).toBe(false);
   });
 });

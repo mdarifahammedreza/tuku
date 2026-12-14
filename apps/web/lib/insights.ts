@@ -1,5 +1,5 @@
 import "server-only";
-import { Report, savingsProgress } from "@finance/core";
+import { Report, aiAllowedForCurrentUser, aiEnabled, currentUserId, getUser, savingsProgress } from "@finance/core";
 
 export async function getInsights() {
   const [weekly, monthly, savings] = await Promise.all([
@@ -8,5 +8,5 @@ export async function getInsights() {
     savingsProgress(),
   ]);
   const pick = (r: any) => r && { periodKey: r.periodKey, generatedAt: r.generatedAt, aiAnalysis: r.aiAnalysis, aiSource: r.aiSource, totalIncome: r.totalIncome, totalExpenses: r.totalExpenses, repeatedSmall: r.data?.repeatedSmall ?? [], topExpenses: r.data?.topExpenses ?? [] };
-  return { weekly: pick(weekly), monthly: pick(monthly), savings, aiConfigured: Boolean(process.env.ANTHROPIC_API_KEY) };
+  return { weekly: pick(weekly), monthly: pick(monthly), savings, aiConfigured: aiEnabled() && (await aiAllowedForCurrentUser()), isAdmin: (await getUser(currentUserId()))?.role === "admin" };
 }

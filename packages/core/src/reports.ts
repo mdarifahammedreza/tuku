@@ -6,6 +6,7 @@ import { categoryLabel } from "./categories";
 import { addDays, dayKey, dayPeriod, dhakaHour, dhakaParts, last7DaysPeriod, monthPeriod, precedingPeriod, previousMonthPeriod, type Period } from "./dates";
 import { percentChange } from "./ledger";
 import { analyze, aiEnabled, describeAIError } from "./advisor";
+import { aiAllowedForCurrentUser } from "./users";
 import { budgetStatus, getBalances, getLoanSummary, getProfile, getSummary, repeatedSmallExpenses, savingsProgress, topExpenses } from "./service";
 
 export type ReportType = "daily" | "weekly" | "monthly";
@@ -200,7 +201,7 @@ export async function generateReport(type: ReportType, period: Period, opts: { w
   let aiAnalysis = existing.dataHash === dataHash ? existing.aiAnalysis : undefined;
   let aiError: string | undefined;
   let freshAI = false;
-  if (type !== "daily" && opts.withAI !== false && !aiAnalysis && aiEnabled()) {
+  if (type !== "daily" && opts.withAI !== false && !aiAnalysis && aiEnabled() && (await aiAllowedForCurrentUser())) {
     try {
       aiAnalysis = await analyze(type, toAIInput(data));
       freshAI = true;

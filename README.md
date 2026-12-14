@@ -32,7 +32,7 @@ MongoDB is only reachable inside the Docker network; no port is published.
 | `DASHBOARD_PASSWORD` | your choice, min 10 chars |
 | `SESSION_SECRET` | `openssl rand -hex 32` |
 | `TELEGRAM_BOT_TOKEN` | @BotFather → /newbot |
-| `TELEGRAM_ALLOWED_USER_IDS` | your numeric Telegram id (@userinfobot). Bot refuses to start if empty |
+| `OWNER_TELEGRAM_ID` | your numeric Telegram id (@userinfobot). You become admin, MCP shows your data, and data from the single-user version becomes yours. Anyone else can sign up by messaging the bot |
 | `TELEGRAM_MODE` | `polling` (no tunnel needed) or `webhook` (production behind the tunnel) |
 | `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_WEBHOOK_URL` | webhook mode only: `openssl rand -hex 32`, `https://<your-domain>/api/v1/webhooks/telegram` |
 | `MCP_AUTH_TOKEN` | `openssl rand -hex 32` (HTTP MCP only) |
@@ -176,11 +176,11 @@ Run services outside Docker with `MONGODB_URI` pointing at a MongoDB you start y
 
 ## Security notes
 
-Dashboard: password login, HS256 session cookie (HttpOnly, Secure in production, SameSite=Lax), origin check on mutations, per-IP rate limits, security headers. Telegram: user-id allowlist, webhook secret token. MCP: separate hostname and bearer token (constant-time compare), no arbitrary queries, two-step confirmation for writes. Logs are structured JSON and never include message text or secrets. Keep `.env` private (it is git-ignored).
+Multi-user: every per-user collection carries `userId`, and a Mongoose plugin (`packages/core/src/scope.ts`) filters every query, aggregate and write by the user in context; a query with no user in context throws. Dashboard: one-time login links from the bot's `/login` (owner can also use the password), HS256 session cookie (HttpOnly, Secure in production, SameSite=Lax), origin check on mutations, per-IP rate limits, security headers. Telegram: open signup in private chats, per-user rate limit, admin `/users` `/block` `/unblock`, webhook secret token. MCP: separate hostname and bearer token (constant-time compare), no arbitrary queries, two-step confirmation for writes. Logs are structured JSON and never include message text or secrets. Keep `.env` private (it is git-ignored).
 
 ## Assumptions
 
-- Single user; data model has no user id yet (add one to every collection to go multi-user).
+- Automatic Claude analysis is owner-only unless `AI_FOR_ALL=true`; MCP is owner-only.
 - Asia/Dhaka is treated as fixed UTC+6 (Bangladesh has no DST).
 - A plain "item amount" line is an expense by convention; anything ambiguous is rejected, never guessed.
 - Multi-line Telegram messages are all-or-nothing.

@@ -3,15 +3,53 @@ import {
   ACCOUNT_TYPES, CATEGORIES, FinanceError, Profile, budgetStatus, categoryLabel, correctTransaction, createAccount, currentMonthPeriod,
   dayKey, dayPeriod, dhakaParts, escapeHtml, findByTelegramReply, formatBDT, getBalances, getProfile, getSummary, last7DaysPeriod,
   lastTelegramTransactions, listAccounts, listTransactions, parseMessage, recordTelegramMessage, reverseTransaction, setBudget,
-  transactionFilters, updateAccount, updateProfile, type AccountType,
+  transactionFilters, updateAccount, updateProfile, type AccountType, createLoginToken, LOGIN_LINK_MINUTES, listUsers, setUserBlocked,
 } from "@finance/core";
 
-export function parseAllowlist(raw = process.env.TELEGRAM_ALLOWED_USER_IDS ?? ""): Set<number> {
-  return new Set(raw.split(",").map((s) => Number(s.trim())).filter((n) => Number.isSafeInteger(n) && n > 0));
+// Per-Telegram-user message limit (fixed one-minute window).
+const hits = new Map<number, { n: number; reset: number }>();
+export function allowRate(key: number, limit = 30, now = Date.now()) {
+  const h = hits.get(key);
+  if (!h || h.reset < now) {
+    if (hits.size > 50_000) hits.clear();
+    hits.set(key, { n: 1, reset: now + 60_000 });
+    return true;
+  }
+  return ++h.n <= limit;
 }
 
-export function isAuthorized(userId: number | undefined, allow: Set<number>): boolean {
-  return userId !== undefined && allow.has(userId);
+export function dashboardUrl() {
+  const raw = process.env.DASHBOARD_URL || process.env.TELEGRAM_WEBHOOK_URL;
+  try {
+    return raw ? new URL(raw).origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function loginText(userId: Parameters<typeof createLoginToken>[0]) {
+  const base = dashboardUrl();
+  if (!base) return "The dashboard isn't configured yet.";
+  const token = await createLoginToken(userId);
+  return `<b>Your dashboard login link</b>\n${base}/login?t=${token}\n\nWorks once, for ${LOGIN_LINK_MINUTES} minutes. Don't share it: anyone with it can see your data.`;
+}
+
+export async function usersText() {
+  const users = await listUsers();
+  const day = Date.now() - 86_400_000;
+  const active = users.filter((u) => u.lastSeenAt && u.lastSeenAt.getTime() > day).length;
+  const lines = users.slice(-20).reverse().map((u) => {
+    const name = escapeHtml([u.firstName, u.username && `@${u.username}`].filter(Boolean).join(" ") || "—");
+    return `${u.telegramId}  ${name}${u.role === "admin" ? " (admin)" : ""}${u.blocked ? " ⛔" : ""}`;
+  });
+  return `<b>Users:</b> ${users.length}  •  active today: ${active}\n\n<b>Newest</b>\n<code>${lines.join("\n")}</code>\n\n/block &lt;id&gt;  •  /unblock &lt;id&gt;`;
+}
+
+export async function blockText(args: string, blocked: boolean) {
+  const id = Number(args.trim());
+  if (!Number.isSafeInteger(id) || id <= 0) return `Usage: /${blocked ? "block" : "unblock"} 123456789`;
+  const u = await setUserBlocked(id, blocked);
+  return u ? `${blocked ? "Blocked" : "Unblocked"} ${u.telegramId}.` : "User not found (admins can't be blocked).";
 }
 
 const TYPE_TAG: Record<string, string> = {
@@ -243,4 +281,5 @@ transfer 5000 from bank to bkash
 /report — weekly report now  •  /report month
 /undo — reverse last  •  /fix 45  •  /fix category food
 /accounts  /addaccount  /setdefault  /opening
-/categories`;
+/categories
+/login — open your web dashboard`;

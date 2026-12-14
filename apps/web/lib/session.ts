@@ -10,17 +10,18 @@ function key() {
   return new TextEncoder().encode(s);
 }
 
-export async function createSession() {
-  return new SignJWT({ sub: "owner" }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime(`${SESSION_MAX_AGE}s`).sign(key());
+export async function createSession(userId: string) {
+  return new SignJWT({ sub: userId }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime(`${SESSION_MAX_AGE}s`).sign(key());
 }
 
-export async function verifySession(token: string | undefined): Promise<boolean> {
-  if (!token) return false;
+/** Returns the signed-in user's id, or null. */
+export async function verifySession(token: string | undefined): Promise<string | null> {
+  if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, key(), { algorithms: ["HS256"] });
-    return payload.sub === "owner";
+    return typeof payload.sub === "string" && /^[a-f0-9]{24}$/.test(payload.sub) ? payload.sub : null;
   } catch {
-    return false;
+    return null;
   }
 }
 

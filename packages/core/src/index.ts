@@ -9,3 +9,5 @@ export * from "./models";
 export * from "./service";
 export * from "./reports";
 export { analyze, aiEnabled } from "./advisor";
+export * from "./scope";
+export * from "./users";

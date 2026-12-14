@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, Landmark, PiggyBank, TrendingUp } from "lucide-react";
 import { getOverview, monthlySeries } from "@finance/core";
-import { db } from "@/lib/api";
+import { asUser } from "@/lib/api";
 import { categoryLabel, cn, formatBDT, TYPE_LABEL } from "@/lib/utils";
 import { Badge, Card, CardBody, CardHeader, Empty, PageHeader, Progress } from "@/components/ui";
 import { CategoryDonut, DailyLine, IncomeExpenseBars } from "@/components/charts";
@@ -22,8 +22,7 @@ function Stat({ label, value, sub, icon: Icon, tone }: { label: string; value: s
 }
 
 export default async function Overview() {
-  await db();
-  const [o, months] = await Promise.all([getOverview(), monthlySeries(6)]);
+  const [o, months] = await asUser(() => Promise.all([getOverview(), monthlySeries(6)]));
   const s = o.summary;
   const monthName = new Date(o.period.start.getTime() + 6 * 3600e3).toLocaleString("en", { month: "long", year: "numeric", timeZone: "UTC" });
   return (
