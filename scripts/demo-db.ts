@@ -1,12 +1,14 @@
 // Starts a throwaway in-memory MongoDB with ~3 months of realistic demo data (for UI previews; never touches real data).
 // Usage: pnpm tsx scripts/demo-db.ts   -> prints a MONGODB_URI to use with `pnpm dev:web`
 import { MongoMemoryServer } from "mongodb-memory-server";
-import { addDays, connectDB, createAccount, ensureSetup, parseMessage, recordTelegramMessage, setBudget, dhakaParts, createSavingsGoal, updateProfile } from "../packages/core/src";
+import { addDays, connectDB, enterUser, getOwner, createAccount, ensureSetup, parseMessage, recordTelegramMessage, setBudget, dhakaParts, createSavingsGoal, updateProfile } from "../packages/core/src";
 
+process.env.OWNER_TELEGRAM_ID ??= "1"; // demo owner = Telegram user 1 (multi-user scope)
 const mongod = await MongoMemoryServer.create({ instance: { port: 27099 } });
 const uri = mongod.getUri("finance_demo");
 await connectDB(uri);
 await ensureSetup();
+enterUser((await getOwner())._id);
 const bank = await createAccount({ name: "City Bank", type: "bank", openingBalance: 25000 }, "system");
 await createAccount({ name: "bKash", type: "bkash", openingBalance: 1500 }, "system");
 await createAccount({ name: "Cash", type: "cash", openingBalance: 0 }, "system").catch(() => {});

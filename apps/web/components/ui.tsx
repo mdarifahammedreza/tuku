@@ -3,7 +3,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 export function Card({ className, ...p }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-xl border border-border bg-surface", className)} {...p} />;
+  return <div className={cn("glass rounded-2xl", className)} {...p} />;
 }
 export function CardHeader({ title, description, action, className }: { title: React.ReactNode; description?: React.ReactNode; action?: React.ReactNode; className?: string }) {
   return (
@@ -21,7 +21,7 @@ export function CardBody({ className, ...p }: React.HTMLAttributes<HTMLDivElemen
 }
 
 const btn = {
-  primary: "bg-accent text-accent-fg hover:opacity-90",
+  primary: "bg-accent text-accent-fg shadow-[0_4px_20px_-4px_var(--accent)] hover:opacity-90",
   outline: "border border-border bg-surface hover:bg-surface-2",
   ghost: "hover:bg-surface-2",
   danger: "border border-border bg-surface text-bad hover:bg-surface-2",
@@ -59,8 +59,8 @@ export function Dialog({ open, onClose, title, children }: { open: boolean; onCl
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" onMouseDown={onClose}>
-      <div role="dialog" aria-modal aria-label={title} className="w-full max-w-md rounded-t-2xl border border-border bg-surface p-5 shadow-xl sm:rounded-2xl" onMouseDown={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={onClose}>
+      <div role="dialog" aria-modal aria-label={title} className="w-full max-w-md glass rounded-t-2xl p-5 shadow-xl sm:rounded-2xl" onMouseDown={(e) => e.stopPropagation()}>
         <h3 className="mb-4 text-base font-semibold">{title}</h3>
         {children}
       </div>

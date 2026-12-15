@@ -84,7 +84,7 @@ export function CategoryDonut({ data }: { data: { category: string; amount: numb
       <div className="relative h-44 w-44 shrink-0">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
-            <Pie data={rows} dataKey="value" nameKey="name" innerRadius="66%" outerRadius="100%" paddingAngle={1.5} stroke="var(--surface)" strokeWidth={2} isAnimationActive={false}>
+            <Pie data={rows} dataKey="value" nameKey="name" innerRadius="66%" outerRadius="100%" paddingAngle={1.5} stroke="var(--bg)" strokeWidth={2} isAnimationActive={false}>
               {rows.map((r) => <Cell key={r.name} fill={r.fill} />)}
             </Pie>
             <Tooltip content={<Tip />} />
